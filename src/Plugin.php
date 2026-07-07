@@ -23,9 +23,15 @@ class Plugin {
 		// Custom cron cadence used by the abandonment scanner.
 		add_filter( 'cron_schedules', array( $this, 'add_cron_schedules' ) );
 
+		$repo = new \FormPulse\Database\Repository();
+
 		// Frontend tracking injection.
 		$tracker = new \FormPulse\Tracking\Tracker();
 		add_filter( 'gform_pre_render', array( $tracker, 'maybe_enqueue' ) );
+
+		// REST API (ingest + stats).
+		$rest = new \FormPulse\Rest\RestRoutes( $repo );
+		add_action( 'rest_api_init', array( $rest, 'register_routes' ) );
 
 		// Subsystems are wired here as each phase is built.
 	}

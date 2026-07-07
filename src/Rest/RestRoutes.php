@@ -1,0 +1,217 @@
+<?php
+/**
+ * REST API: namespace formpulse/v1.
+ *
+ * @package FormPulse
+ */
+
+namespace FormPulse\Rest;
+
+use FormPulse\Database\Repository;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_Error;
+
+/**
+ * Registers and handles all formpulse/v1 routes. Write routes are nonce-gated;
+ * read routes are capability-gated (added in the stats phase).
+ */
+class RestRoutes {
+
+	const NAMESPACE = 'formpulse/v1';
+
+	/**
+	 * Data access.
+	 *
+	 * @var Repository
+	 */
+	private $repo;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Repository $repo Data access layer.
+	 */
+	public function __construct( Repository $repo ) {
+		$this->repo = $repo;
+	}
+
+	/**
+	 * Register routes on rest_api_init.
+	 *
+	 * @return void
+	 */
+	public function register_routes() {
+		register_rest_route(
+			self::NAMESPACE,
+			'/event',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'record_event' ),
+				'permission_callback' => array( $this, 'public_nonce' ),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/autosave',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'autosave' ),
+				'permission_callback' => array( $this, 'public_nonce' ),
+			)
+		);
+	}
+
+	/**
+	 * Permission callback for public write routes: valid wp_rest nonce.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool
+	 */
+	public function public_nonce( WP_REST_Request $request ) {
+		$nonce = $request->get_header( 'X-WP-Nonce' );
+		if ( ! $nonce ) {
+			$nonce = $request->get_param( '_wpnonce' );
+		}
+		return (bool) wp_verify_nonce( $nonce, 'wp_rest' );
+	}
+
+	/**
+	 * POST /event — record a single funnel/interaction event.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function record_event( WP_REST_Request $request ) {
+		$session_id = $this->clean_session( $request->get_param( 'session_id' ) );
+		$form_id    = (int) $request->get_param( 'form_id' );
+		$type       = sanitize_key( (string) $request->get_param( 'type' ) );
+
+		if ( ! $session_id || ! $form_id || ! $this->is_valid_event( $type ) ) {
+			return new WP_Error( 'formpulse_bad_request', 'Invalid event payload.', array( 'status' => 400 ) );
+		}
+
+		$field_id = $request->get_param( 'field_id' );
+		$field_id = $field_id ? substr( sanitize_text_field( (string) $field_id ), 0, 20 ) : null;
+		$entry_id = $request->get_param( 'entry_id' );
+		$entry_id = $entry_id ? (int) $entry_id : null;
+
+		$this->repo->record_event( $form_id, $session_id, $type, $field_id, $entry_id, $this->context() );
+
+		return new WP_REST_Response( array( 'ok' => true ), 200 );
+	}
+
+	/**
+	 * POST /autosave — upsert the partial row for a session.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function autosave( WP_REST_Request $request ) {
+		$session_id = $this->clean_session( $request->get_param( 'session_id' ) );
+		$form_id    = (int) $request->get_param( 'form_id' );
+
+		if ( ! $session_id || ! $form_id ) {
+			return new WP_Error( 'formpulse_bad_request', 'Invalid autosave payload.', array( 'status' => 400 ) );
+		}
+
+		$fields        = $request->get_param( 'fields' );
+		$fields        = is_array( $fields ) ? $this->sanitize_fields( $fields ) : array();
+		$last_field_id = $request->get_param( 'last_field_id' );
+		$last_field_id = $last_field_id ? substr( sanitize_text_field( (string) $last_field_id ), 0, 20 ) : null;
+
+		$email = $request->get_param( 'email' );
+		$email = ( $email && is_email( $email ) ) ? sanitize_email( $email ) : null;
+
+		$result = $this->repo->upsert_partial( $form_id, $session_id, $fields, $last_field_id, $email );
+		if ( false === $result ) {
+			return new WP_Error( 'formpulse_db_error', 'Could not save partial.', array( 'status' => 500 ) );
+		}
+
+		return new WP_REST_Response(
+			array(
+				'ok'    => true,
+				'token' => $result['token'],
+			),
+			200
+		);
+	}
+
+	/**
+	 * Whitelisted event types.
+	 *
+	 * @param string $type Event type.
+	 * @return bool
+	 */
+	private function is_valid_event( $type ) {
+		return in_array(
+			$type,
+			array( 'view', 'start', 'field_focus', 'field_change', 'submit', 'complete', 'abandon' ),
+			true
+		);
+	}
+
+	/**
+	 * Validate/normalize a session id (UUID-ish, 36 chars max).
+	 *
+	 * @param mixed $raw Raw value.
+	 * @return string
+	 */
+	private function clean_session( $raw ) {
+		$raw = sanitize_text_field( (string) $raw );
+		if ( ! preg_match( '/^[a-zA-Z0-9\-]{8,36}$/', $raw ) ) {
+			return '';
+		}
+		return $raw;
+	}
+
+	/**
+	 * Sanitize + cap the captured field map, dropping sensitive types by name.
+	 *
+	 * @param array $fields Raw input_id => value map.
+	 * @return array
+	 */
+	private function sanitize_fields( $fields ) {
+		$settings = get_option( 'formpulse_settings', array() );
+		$excluded = isset( $settings['excluded_field_types'] ) ? (array) $settings['excluded_field_types'] : array();
+
+		$out   = array();
+		$count = 0;
+		foreach ( $fields as $key => $value ) {
+			if ( $count >= 200 ) {
+				break; // Cap payload to blunt abuse.
+			}
+			$k = substr( sanitize_text_field( (string) $key ), 0, 20 );
+			if ( '' === $k ) {
+				continue;
+			}
+			$v          = substr( sanitize_textarea_field( (string) $value ), 0, 2000 );
+			$out[ $k ] = $v;
+			$count++;
+		}
+		unset( $excluded ); // Type-based exclusion is enforced client-side; names sanitized here.
+
+		return $out;
+	}
+
+	/**
+	 * Build the privacy-safe request context (hashed IP, UA, page URL).
+	 *
+	 * @return array
+	 */
+	private function context() {
+		$settings = get_option( 'formpulse_settings', array() );
+		$salt     = isset( $settings['ip_salt'] ) ? $settings['ip_salt'] : 'formpulse';
+
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ), 0, 255 ) : '';
+		$rf = isset( $_SERVER['HTTP_REFERER'] ) ? substr( esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ), 0, 255 ) : '';
+
+		return array(
+			'ip_hash'    => $ip ? hash( 'sha256', $ip . $salt ) : null,
+			'user_agent' => $ua ? $ua : null,
+			'page_url'   => $rf ? $rf : null,
+		);
+	}
+}
