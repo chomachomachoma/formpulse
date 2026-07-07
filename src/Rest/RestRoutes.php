@@ -124,6 +124,12 @@ class RestRoutes {
 		$email = $request->get_param( 'email' );
 		$email = ( $email && is_email( $email ) ) ? sanitize_email( $email ) : null;
 
+		// Server-side fallback: if the client didn't flag an email, scan the
+		// captured field values for the first address-shaped string.
+		if ( ! $email ) {
+			$email = $this->extract_email( $fields );
+		}
+
 		$result = $this->repo->upsert_partial( $form_id, $session_id, $fields, $last_field_id, $email );
 		if ( false === $result ) {
 			return new WP_Error( 'formpulse_db_error', 'Could not save partial.', array( 'status' => 500 ) );
@@ -193,6 +199,22 @@ class RestRoutes {
 		unset( $excluded ); // Type-based exclusion is enforced client-side; names sanitized here.
 
 		return $out;
+	}
+
+	/**
+	 * Find the first email-shaped value in a captured field map.
+	 *
+	 * @param array $fields input_id => value map.
+	 * @return string|null
+	 */
+	private function extract_email( $fields ) {
+		foreach ( $fields as $value ) {
+			$value = trim( (string) $value );
+			if ( '' !== $value && is_email( $value ) ) {
+				return sanitize_email( $value );
+			}
+		}
+		return null;
 	}
 
 	/**
