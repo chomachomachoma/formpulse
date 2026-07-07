@@ -307,6 +307,26 @@ class Repository {
 	}
 
 	/**
+	 * Best-effort page URL where a session's form was rendered (for recovery links).
+	 *
+	 * @param string $session_id Session UUID.
+	 * @return string
+	 */
+	public function get_session_page_url( $session_id ) {
+		global $wpdb;
+		$table = Schema::table( Schema::EVENTS );
+		$url   = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT page_url FROM {$table}
+				WHERE session_id = %s AND page_url IS NOT NULL AND page_url <> ''
+				ORDER BY id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL
+				$session_id
+			)
+		);
+		return $url ? $url : '';
+	}
+
+	/**
 	 * Generate a unique 64-char hex recovery token.
 	 *
 	 * @return string

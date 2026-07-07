@@ -29,6 +29,18 @@ class Plugin {
 		$tracker = new \FormPulse\Tracking\Tracker();
 		add_filter( 'gform_pre_render', array( $tracker, 'maybe_enqueue' ) );
 
+		// Recovery: repopulate from ?fp_token on render.
+		$repopulator = new \FormPulse\Recovery\RePopulator( $repo );
+		add_filter( 'gform_pre_render', array( $repopulator, 'maybe_repopulate' ) );
+
+		// Finalize: link created entries back to their session.
+		$finalizer = new \FormPulse\Finalizer( $repo );
+		add_action( 'gform_entry_created', array( $finalizer, 'finalize' ), 10, 2 );
+
+		// Abandonment recovery cron.
+		$abandonment = new \FormPulse\Recovery\AbandonmentService( $repo, new \FormPulse\Recovery\Mailer( $repo ) );
+		add_action( \FormPulse\Activator::CRON_SCAN, array( $abandonment, 'run' ) );
+
 		// REST API (ingest + stats).
 		$rest = new \FormPulse\Rest\RestRoutes( $repo );
 		add_action( 'rest_api_init', array( $rest, 'register_routes' ) );
