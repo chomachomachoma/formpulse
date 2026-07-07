@@ -42,7 +42,7 @@ class Plugin {
 		add_action( \FormPulse\Activator::CRON_SCAN, array( $abandonment, 'run' ) );
 
 		// REST API (ingest + stats).
-		$rest = new \FormPulse\Rest\RestRoutes( $repo );
+		$rest = new \FormPulse\Rest\RestRoutes( $repo, new \FormPulse\Analytics\FunnelService( $repo ) );
 		add_action( 'rest_api_init', array( $rest, 'register_routes' ) );
 
 		// Aggregation cron: roll raw events into daily/field rollups + prune.

@@ -8,6 +8,7 @@
 namespace FormPulse\Rest;
 
 use FormPulse\Database\Repository;
+use FormPulse\Analytics\FunnelService;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_Error;
@@ -21,6 +22,11 @@ class RestRoutes {
 	const NAMESPACE = 'formpulse/v1';
 
 	/**
+	 * Capability required for read (stats) routes.
+	 */
+	const READ_CAP = 'gravityforms_view_entries';
+
+	/**
 	 * Data access.
 	 *
 	 * @var Repository
@@ -28,12 +34,21 @@ class RestRoutes {
 	private $repo;
 
 	/**
+	 * Funnel/drop-off math service.
+	 *
+	 * @var FunnelService
+	 */
+	private $funnel;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param Repository $repo Data access layer.
+	 * @param Repository    $repo   Data access layer.
+	 * @param FunnelService $funnel Funnel service (optional; built from repo if omitted).
 	 */
-	public function __construct( Repository $repo ) {
-		$this->repo = $repo;
+	public function __construct( Repository $repo, ?FunnelService $funnel = null ) {
+		$this->repo   = $repo;
+		$this->funnel = $funnel ? $funnel : new FunnelService( $repo );
 	}
 
 	/**
@@ -61,6 +76,108 @@ class RestRoutes {
 				'permission_callback' => array( $this, 'public_nonce' ),
 			)
 		);
+
+		$stats_args = array(
+			'form_id' => array(
+				'required'          => true,
+				'sanitize_callback' => 'absint',
+			),
+			'from'    => array( 'sanitize_callback' => array( $this, 'sanitize_date' ) ),
+			'to'      => array( 'sanitize_callback' => array( $this, 'sanitize_date' ) ),
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/stats/funnel',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'funnel' ),
+				'permission_callback' => array( $this, 'can_view' ),
+				'args'                => $stats_args,
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/stats/fields',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'fields' ),
+				'permission_callback' => array( $this, 'can_view' ),
+				'args'                => $stats_args,
+			)
+		);
+	}
+
+	/**
+	 * Permission callback for read routes: GF view-entries or manage_options.
+	 *
+	 * @return bool
+	 */
+	public function can_view() {
+		return current_user_can( self::READ_CAP ) || current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * GET /stats/funnel — funnel summary + daily series.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function funnel( WP_REST_Request $request ) {
+		list( $form_id, $from, $to ) = $this->range_params( $request );
+		if ( ! $form_id ) {
+			return new WP_Error( 'formpulse_bad_request', 'form_id is required.', array( 'status' => 400 ) );
+		}
+		return new WP_REST_Response( $this->funnel->funnel( $form_id, $from, $to ), 200 );
+	}
+
+	/**
+	 * GET /stats/fields — per-field drop-off table.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function fields( WP_REST_Request $request ) {
+		list( $form_id, $from, $to ) = $this->range_params( $request );
+		if ( ! $form_id ) {
+			return new WP_Error( 'formpulse_bad_request', 'form_id is required.', array( 'status' => 400 ) );
+		}
+		return new WP_REST_Response( $this->funnel->fields( $form_id, $from, $to ), 200 );
+	}
+
+	/**
+	 * Resolve form_id + a sane [from,to] range (defaults to trailing 30 days).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{0:int,1:string,2:string}
+	 */
+	private function range_params( WP_REST_Request $request ) {
+		$form_id = (int) $request->get_param( 'form_id' );
+		$to      = $this->sanitize_date( $request->get_param( 'to' ) );
+		$from    = $this->sanitize_date( $request->get_param( 'from' ) );
+
+		if ( ! $to ) {
+			$to = current_time( 'Y-m-d' );
+		}
+		if ( ! $from ) {
+			$from = gmdate( 'Y-m-d', strtotime( $to ) - ( 29 * DAY_IN_SECONDS ) );
+		}
+		return array( $form_id, $from, $to );
+	}
+
+	/**
+	 * Validate a Y-m-d date string, returning '' if invalid.
+	 *
+	 * @param mixed $raw Raw value.
+	 * @return string
+	 */
+	public function sanitize_date( $raw ) {
+		$raw = trim( (string) $raw );
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $raw ) ) {
+			return '';
+		}
+		return $raw;
 	}
 
 	/**
