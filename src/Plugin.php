@@ -23,6 +23,10 @@ class Plugin {
 		// Custom cron cadence used by the abandonment scanner.
 		add_filter( 'cron_schedules', array( $this, 'add_cron_schedules' ) );
 
+		// Frontend tracking injection.
+		$tracker = new \FormPulse\Tracking\Tracker();
+		add_filter( 'gform_pre_render', array( $tracker, 'maybe_enqueue' ) );
+
 		// Subsystems are wired here as each phase is built.
 	}
 
