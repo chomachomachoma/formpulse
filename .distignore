@@ -1,0 +1,46 @@
+# .distignore - Files and directories to exclude from distribution .zip
+# This file follows WordPress.org plugin repository standards
+
+# Development directories
+/.git/
+/.github/
+/.claude/
+/tests/
+/bin/
+/node_modules/
+/vendor/
+
+# Build directories
+/build/
+/dist/
+
+# Development tools
+composer.json
+composer.lock
+phpunit.xml
+phpunit.xml.dist
+.phpunit.result.cache
+
+# Environment and config
+.env
+.env.local
+.gitignore
+.gitattributes
+.editorconfig
+.distignore
+
+# Documentation (internal)
+CLAUDE.md
+README.md
+
+# IDE and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
