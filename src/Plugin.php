@@ -20,6 +20,25 @@ class Plugin {
 	public function register() {
 		load_plugin_textdomain( 'formpulse', false, dirname( plugin_basename( FORMPULSE_FILE ) ) . '/languages' );
 
+		// Custom cron cadence used by the abandonment scanner.
+		add_filter( 'cron_schedules', array( $this, 'add_cron_schedules' ) );
+
 		// Subsystems are wired here as each phase is built.
+	}
+
+	/**
+	 * Register the 15-minute cron interval used by the abandonment scan.
+	 *
+	 * @param array $schedules Existing schedules.
+	 * @return array
+	 */
+	public function add_cron_schedules( $schedules ) {
+		if ( ! isset( $schedules['formpulse_fifteen_min'] ) ) {
+			$schedules['formpulse_fifteen_min'] = array(
+				'interval' => 15 * MINUTE_IN_SECONDS,
+				'display'  => __( 'Every 15 Minutes (FormPulse)', 'formpulse' ),
+			);
+		}
+		return $schedules;
 	}
 }
