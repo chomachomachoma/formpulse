@@ -236,6 +236,77 @@ class Repository {
 	}
 
 	/**
+	 * Increment the daily rollup 'recovered' counter for a form on a date.
+	 *
+	 * @param int    $form_id   Form id.
+	 * @param string $stat_date Y-m-d date.
+	 * @return void
+	 */
+	public function bump_daily_recovered( $form_id, $stat_date ) {
+		global $wpdb;
+		$table = Schema::table( Schema::DAILY );
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$table} (form_id, stat_date, recovered) VALUES (%d, %s, 1)
+				ON DUPLICATE KEY UPDATE recovered = recovered + 1", // phpcs:ignore WordPress.DB.PreparedSQL
+				(int) $form_id,
+				$stat_date
+			)
+		);
+	}
+
+	/**
+	 * Read daily rollup rows for a form over an inclusive date range.
+	 *
+	 * @param int    $form_id Form id.
+	 * @param string $from    Y-m-d start.
+	 * @param string $to      Y-m-d end.
+	 * @return object[]
+	 */
+	public function get_daily_range( $form_id, $from, $to ) {
+		global $wpdb;
+		$table = Schema::table( Schema::DAILY );
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT stat_date, views, starts, completions, abandons, recovered
+				FROM {$table}
+				WHERE form_id = %d AND stat_date BETWEEN %s AND %s
+				ORDER BY stat_date ASC", // phpcs:ignore WordPress.DB.PreparedSQL
+				(int) $form_id,
+				$from,
+				$to
+			)
+		);
+	}
+
+	/**
+	 * Read per-field stats for a form over a date range, summed per field.
+	 *
+	 * @param int    $form_id Form id.
+	 * @param string $from    Y-m-d start.
+	 * @param string $to      Y-m-d end.
+	 * @return object[]
+	 */
+	public function get_field_stats_range( $form_id, $from, $to ) {
+		global $wpdb;
+		$table = Schema::table( Schema::FIELD_STATS );
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT field_id,
+					SUM(reached) AS reached,
+					SUM(completed_field) AS completed_field,
+					SUM(last_field) AS last_field
+				FROM {$table}
+				WHERE form_id = %d AND stat_date BETWEEN %s AND %s
+				GROUP BY field_id", // phpcs:ignore WordPress.DB.PreparedSQL
+				(int) $form_id,
+				$from,
+				$to
+			)
+		);
+	}
+
+	/**
 	 * Generate a unique 64-char hex recovery token.
 	 *
 	 * @return string

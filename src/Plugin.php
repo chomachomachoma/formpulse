@@ -33,6 +33,10 @@ class Plugin {
 		$rest = new \FormPulse\Rest\RestRoutes( $repo );
 		add_action( 'rest_api_init', array( $rest, 'register_routes' ) );
 
+		// Aggregation cron: roll raw events into daily/field rollups + prune.
+		$aggregator = new \FormPulse\Analytics\Aggregator();
+		add_action( \FormPulse\Activator::CRON_AGGREGATE, array( $aggregator, 'run' ) );
+
 		// Subsystems are wired here as each phase is built.
 	}
 

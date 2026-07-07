@@ -114,6 +114,7 @@
 			dirty: false,
 			data: {},
 			email: '',
+			changed: {},
 		};
 
 		// View event (deduped per session via sessionStorage flag).
@@ -146,6 +147,11 @@
 				state.data[ fid ] = val;
 				if ( ! state.email && looksLikeEmail( val ) ) {
 					state.email = val;
+				}
+				// Emit one field_change event per field once it holds a value.
+				if ( val && ! state.changed[ fid ] ) {
+					state.changed[ fid ] = true;
+					post( '/event', { session_id: sid, form_id: formId, type: 'field_change', field_id: fid } );
 				}
 			}
 			state.dirty = true;
