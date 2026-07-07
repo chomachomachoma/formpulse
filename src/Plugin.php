@@ -37,6 +37,15 @@ class Plugin {
 		$aggregator = new \FormPulse\Analytics\Aggregator();
 		add_action( \FormPulse\Activator::CRON_AGGREGATE, array( $aggregator, 'run' ) );
 
+		// Admin dashboard under Forms → Analytics.
+		if ( is_admin() ) {
+			$dashboard = new \FormPulse\Admin\DashboardPage();
+			add_filter( 'gform_addon_navigation', array( $dashboard, 'add_menu' ) );
+
+			$assets = new \FormPulse\Admin\Assets( $dashboard );
+			add_action( 'admin_enqueue_scripts', array( $assets, 'enqueue' ) );
+		}
+
 		// Subsystems are wired here as each phase is built.
 	}
 
