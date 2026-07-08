@@ -36,6 +36,11 @@ class DashboardPage {
 			'callback'   => array( $this, 'render' ),
 			'permission' => self::CAP,
 		);
+
+		// GF's own menu renderer also enforces `permission`; mirror the real
+		// GF permission check so admins are not blocked (the raw WP cap is not
+		// assigned to the administrator role when GF capability management is off).
+		add_filter( 'gform_addon_navigation', array( $this, 'filter_menu_permission' ) );
 		return $menus;
 	}
 
@@ -54,12 +59,32 @@ class DashboardPage {
 	}
 
 	/**
+	 * Whether the current user may access FormPulse analytics.
+	 *
+	 * Uses Gravity Forms' own permission check (which honors the GF capability
+	 * model and grants administrators access via `manage_options` fallback)
+	 * rather than a raw WordPress capability that is not assigned to the admin
+	 * role when GF capability management is disabled.
+	 *
+	 * @return bool
+	 */
+	public static function can_access() {
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
+		}
+		if ( class_exists( 'GFCommon' ) && method_exists( 'GFCommon', 'current_user_can_any' ) ) {
+			return (bool) \GFCommon::current_user_can_any( self::CAP );
+		}
+		return current_user_can( self::CAP );
+	}
+
+	/**
 	 * Render the dashboard shell.
 	 *
 	 * @return void
 	 */
 	public function render() {
-		if ( ! current_user_can( self::CAP ) ) {
+		if ( ! self::can_access() ) {
 			wp_die( esc_html__( 'You do not have permission to view analytics.', 'formpulse' ) );
 		}
 

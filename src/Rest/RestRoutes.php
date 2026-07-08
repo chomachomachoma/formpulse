@@ -115,7 +115,13 @@ class RestRoutes {
 	 * @return bool
 	 */
 	public function can_view() {
-		return current_user_can( self::READ_CAP ) || current_user_can( 'manage_options' );
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
+		}
+		if ( class_exists( 'GFCommon' ) && method_exists( 'GFCommon', 'current_user_can_any' ) ) {
+			return (bool) \GFCommon::current_user_can_any( self::READ_CAP );
+		}
+		return current_user_can( self::READ_CAP );
 	}
 
 	/**
